@@ -1,0 +1,105 @@
+{
+  "id": "atlasReviewFlow4",
+  "name": "04 · Retomar aprovações",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Verificar a cada 10 segundos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 10
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ],
+      "id": "5daee740-f563-4844-9937-000000000040"
+    },
+    {
+      "name": "Expirar pendências e buscar aprovação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM poll_reviews($1::text)",
+        "options": {
+          "queryReplacement": "={{ [String($execution.id)] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        280,
+        0
+      ],
+      "id": "5daee740-f563-4844-9937-000000000041"
+    },
+    {
+      "name": "Emitir pedido aprovado",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "atlasOrderFlow05"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "position": [
+        560,
+        0
+      ],
+      "id": "5daee740-f563-4844-9937-000000000042"
+    }
+  ],
+  "connections": {
+    "Verificar a cada 10 segundos": {
+      "main": [
+        [
+          {
+            "node": "Expirar pendências e buscar aprovação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expirar pendências e buscar aprovação": {
+      "main": [
+        [
+          {
+            "node": "Emitir pedido aprovado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 60,
+    "errorWorkflow": "atlasErrorFlow07"
+  }
+}

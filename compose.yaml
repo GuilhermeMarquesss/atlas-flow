@@ -1,0 +1,91 @@
+name: atlas-flow
+x-runtime: &runtime
+  logging:
+    driver: json-file
+    options: {max-size: "5m", max-file: "3"}
+x-health: &health
+  interval: 5s
+  timeout: 4s
+  retries: 30
+services:
+  db:
+    stop_grace_period: 90s
+    <<: *runtime
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+  migrate:
+    <<: *runtime
+    image: postgres:17.6-alpine
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      N8N_PASSWORD: ${N8N_PASSWORD:?}
+      INTAKE_PASSWORD: ${INTAKE_PASSWORD:?}
+      ERP_PASSWORD: ${ERP_PASSWORD:?}
+    volumes:
+      - ./database/migrations:/sql:ro
+      - ./fixtures/requests:/seed:ro
+    command: ["psql","-h","db","-U","postgres","-v","ON_ERROR_STOP=1","-f","/sql/bootstrap.sql"]
+  erp:
+    <<: *runtime
+    build: ./erp-mock
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      PGPASSWORD: ${ERP_PASSWORD:?}
+      APPROVER_ANA_TOKEN: ${APPROVER_ANA_TOKEN:?}
+      APPROVER_BRUNO_TOKEN: ${APPROVER_BRUNO_TOKEN:?}
+      ERP_TOKEN: ${ERP_TOKEN:?}
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+  n8n:
+    <<: *runtime
+    image: n8nio/n8n:3.7.6
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:5678:5678"]
+    volumes: [editor:/home/node/.n8n]
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: db
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: editor
+      DB_POSTGRESDB_PASSWORD: ${N8N_PASSWORD:?}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+      N8N_PAYLOAD_SIZE_MAX: '1'
+      EXECUTIONS_DATA_MAX_AGE: "168"
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5678/healthz/readiness').then(r=>process.exit(r.ok?0:1))"]
+  mailpit:
+    <<: *runtime
+    image: axllent/mailpit:v1.27.8
+    ports: ["127.0.0.1:8025:8025"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/mailpit", "readyz"]
+  ollama:
+    <<: *runtime
+    image: ollama/ollama:0.11.10
+    volumes: [models:/root/.ollama]
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "ollama", "list"]
+volumes:
+  pg:
+  editor:
+  models:

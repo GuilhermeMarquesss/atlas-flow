@@ -1,0 +1,265 @@
+{
+  "id": "atlasInputFlow01",
+  "name": "01 · Receber solicitação",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Receber compra",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "atlas/requests",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "atlasHookAuth002",
+          "name": "Atlas Entrada"
+        }
+      },
+      "webhookId": "54ea410a-b006-443d-9493-d9d9c7eb228b",
+      "position": [
+        0,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000100"
+    },
+    {
+      "name": "Registrar solicitação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *, floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS started_ms FROM receive_purchase($1::jsonb,$2::text)",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify(/^application\\/json(?:;|$)/i.test($json.headers['content-type'] ?? '') ? ($json.body ?? {}) : {}), String($execution.id)] }}",
+          "connectionTimeout": 5
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        260,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000101"
+    },
+    {
+      "name": "Confirmar recebimento",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { request_id: $json.request_id, status: $json.status_text } }}",
+        "options": {
+          "responseCode": "={{ Number($json.code) }}"
+        }
+      },
+      "position": [
+        520,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000102"
+    },
+    {
+      "name": "Somente novas",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.fresh === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        780,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000103"
+    },
+    {
+      "name": "Validar compra",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "atlasCheckFlow03"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "position": [
+        1500,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000104"
+    },
+    {
+      "name": "Há documento?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.attachment != null }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1000,
+        0
+      ],
+      "id": "ac691055-bf76-4397-88ac-000000000015"
+    },
+    {
+      "name": "Analisar documento",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "atlasDocFlow0002"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "position": [
+        1250,
+        -140
+      ],
+      "id": "ac691055-bf76-4397-88ac-000000000016"
+    }
+  ],
+  "connections": {
+    "Receber compra": {
+      "main": [
+        [
+          {
+            "node": "Registrar solicitação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar solicitação": {
+      "main": [
+        [
+          {
+            "node": "Confirmar recebimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmar recebimento": {
+      "main": [
+        [
+          {
+            "node": "Somente novas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Somente novas": {
+      "main": [
+        [
+          {
+            "node": "Há documento?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Há documento?": {
+      "main": [
+        [
+          {
+            "node": "Analisar documento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validar compra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analisar documento": {
+      "main": [
+        [
+          {
+            "node": "Validar compra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 180,
+    "errorWorkflow": "atlasErrorFlow07"
+  }
+}

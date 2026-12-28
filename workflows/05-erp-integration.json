@@ -1,0 +1,321 @@
+{
+  "id": "atlasOrderFlow05",
+  "name": "05 · Emitir pedido",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "position": [
+        0,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000500"
+    },
+    {
+      "name": "Aprovação exigida",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.decision === 'APPROVED' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        275,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000501"
+    },
+    {
+      "name": "Reservar tentativa",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM claim_operation($1::uuid,'ORDER',$2::text)",
+        "options": {
+          "queryReplacement": "={{ [$json.request_id, String($execution.id)] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        550,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000016"
+    },
+    {
+      "name": "Reconciliar por solicitação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "=http://erp:8000/purchase-orders/by-request/{{ $json.request_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "atlasErpAuth0002",
+          "name": "Atlas ERP"
+        }
+      },
+      "position": [
+        825,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000013",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Ausência confirmada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.statusCode === 404 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1100,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000014"
+    },
+    {
+      "name": "Emitir no ERP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "=http://erp:8000/purchase-orders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "=atlas-{{ $('Reservar tentativa').first().json.request_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { request_id: $('Reservar tentativa').first().json.request_id } }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "atlasErpAuth0002",
+          "name": "Atlas ERP"
+        }
+      },
+      "position": [
+        1375,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000502",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Confirmar emissão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM complete_order($1::uuid,$2::text,$3::int,$4::text,false)",
+        "options": {
+          "queryReplacement": "={{ [$('Reservar tentativa').first().json.request_id, String($execution.id), $json.statusCode ?? 0, $json.body?.id ?? 'absent'] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        1650,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000017"
+    },
+    {
+      "name": "Registrar consulta",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM complete_order($1::uuid,$2::text,$3::int,$4::text,true)",
+        "options": {
+          "queryReplacement": "={{ [$('Reservar tentativa').first().json.request_id, String($execution.id), $json.statusCode ?? 0, $json.body?.id ?? 'absent'] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        1375,
+        220
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000015"
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Aprovação exigida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aprovação exigida": {
+      "main": [
+        [
+          {
+            "node": "Reservar tentativa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar tentativa": {
+      "main": [
+        [
+          {
+            "node": "Reconciliar por solicitação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconciliar por solicitação": {
+      "main": [
+        [
+          {
+            "node": "Ausência confirmada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ausência confirmada?": {
+      "main": [
+        [
+          {
+            "node": "Emitir no ERP",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emitir no ERP": {
+      "main": [
+        [
+          {
+            "node": "Confirmar emissão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 60,
+    "errorWorkflow": "atlasErrorFlow07"
+  }
+}

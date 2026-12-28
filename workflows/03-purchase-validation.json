@@ -1,0 +1,314 @@
+{
+  "id": "atlasCheckFlow03",
+  "name": "03 · Validar compra",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "position": [
+        0,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000300"
+    },
+    {
+      "name": "Reservar tentativa",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM claim_operation($1::uuid,'CHECK',$2::text)",
+        "options": {
+          "queryReplacement": "={{ [$json.request_id, String($execution.id)] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        275,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000012"
+    },
+    {
+      "name": "Consultar fornecedor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "=http://erp:8000/suppliers/{{ $json.supplier_code }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "atlasErpAuth0002",
+          "name": "Atlas ERP"
+        }
+      },
+      "position": [
+        550,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000301",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Fornecedor consultado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.statusCode === 200 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        825,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000011"
+    },
+    {
+      "name": "Consultar orçamento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "=http://erp:8000/budgets/{{ $('Reservar tentativa').first().json.department_code }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "atlasErpAuth0002",
+          "name": "Atlas ERP"
+        }
+      },
+      "position": [
+        1100,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000302",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Aplicar política",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM complete_check($1::uuid,$2::text,$3::int,$4::boolean,$5::bigint)",
+        "options": {
+          "queryReplacement": "={{ [$('Reservar tentativa').first().json.request_id, String($execution.id), $json.statusCode ?? 0, $('Consultar fornecedor').first().json.body?.active === true && Number($json.body?.balance_cents) >= Number($('Reservar tentativa').first().json.total_cents) && Number($('Reservar tentativa').first().json.total_cents) <= Number($('Reservar tentativa').first().json.limit_cents), $('Reservar tentativa').first().json.started_ms] }}",
+          "connectionTimeout": 5
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        1375,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000303"
+    },
+    {
+      "name": "Somente baixo risco",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.decision === 'APPROVED' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1650,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000304"
+    },
+    {
+      "name": "Criar pedido",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "atlasOrderFlow05"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "position": [
+        1925,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000305"
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Reservar tentativa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar tentativa": {
+      "main": [
+        [
+          {
+            "node": "Consultar fornecedor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar fornecedor": {
+      "main": [
+        [
+          {
+            "node": "Fornecedor consultado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fornecedor consultado?": {
+      "main": [
+        [
+          {
+            "node": "Consultar orçamento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aplicar política",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar orçamento": {
+      "main": [
+        [
+          {
+            "node": "Aplicar política",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar política": {
+      "main": [
+        [
+          {
+            "node": "Somente baixo risco",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Somente baixo risco": {
+      "main": [
+        [
+          {
+            "node": "Criar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 60,
+    "errorWorkflow": "atlasErrorFlow07"
+  }
+}

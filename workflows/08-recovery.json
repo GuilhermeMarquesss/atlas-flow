@@ -1,0 +1,289 @@
+{
+  "name": "08 · Recuperar operações",
+  "id": "atlasRecover0008",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 150,
+    "errorWorkflow": "atlasErrorFlow07"
+  },
+  "connections": {
+    "Verificar a cada 5 segundos": {
+      "main": [
+        [
+          {
+            "node": "Buscar trabalho pendente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar trabalho pendente": {
+      "main": [
+        [
+          {
+            "node": "Entrega de e-mail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrega de e-mail?": {
+      "main": [
+        [
+          {
+            "node": "Localizar evento no Mailpit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retomar validação?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Localizar evento no Mailpit": {
+      "main": [
+        [
+          {
+            "node": "Conferir entrega",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retomar validação?": {
+      "main": [
+        [
+          {
+            "node": "Retomar consulta ao ERP",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reconciliar e emitir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "name": "Verificar a cada 5 segundos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 5
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000019"
+    },
+    {
+      "name": "Buscar trabalho pendente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM next_recovery($1::text)",
+        "options": {
+          "queryReplacement": "={{ [String($execution.id)] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        275,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000020"
+    },
+    {
+      "name": "Entrega de e-mail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.operation === 'MAIL' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        550,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000021"
+    },
+    {
+      "name": "Localizar evento no Mailpit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "=http://mailpit:8025/api/v1/search?query={{ $json.event_id }}",
+        "options": {
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "position": [
+        825,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000022",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Conferir entrega",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT complete_mail($1::uuid,$2::text,$3::int,$4::int)",
+        "options": {
+          "queryReplacement": "={{ [$('Buscar trabalho pendente').first().json.event_id, String($execution.id), $json.statusCode ?? 0, $json.body?.messages?.length ?? -1] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        1100,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000023"
+    },
+    {
+      "name": "Retomar validação?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eligible",
+              "leftValue": "={{ $json.operation === 'CHECK' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        825,
+        220
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000024"
+    },
+    {
+      "name": "Retomar consulta ao ERP",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "atlasCheckFlow03"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "position": [
+        1100,
+        220
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000025"
+    },
+    {
+      "name": "Reconciliar e emitir",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "atlasOrderFlow05"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "position": [
+        1100,
+        440
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000026"
+    }
+  ]
+}

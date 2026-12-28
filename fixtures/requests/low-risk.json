@@ -1,0 +1,14 @@
+{
+  "external_id": "ATLAS-500",
+  "requester": "Ana Fictícia",
+  "department": "OPS",
+  "supplier_id": "S1",
+  "currency": "BRL",
+  "items": [
+    {
+      "sku": "KIT",
+      "quantity": 2,
+      "unit_cents": 25000
+    }
+  ]
+}

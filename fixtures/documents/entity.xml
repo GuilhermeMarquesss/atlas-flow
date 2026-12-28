@@ -1,0 +1,1 @@
+<!DOCTYPE compra [<!ENTITY ref SYSTEM "file:///inexistente">]><compra><fornecedor>S1</fornecedor><item><sku>&ref;</sku><quantidade>2</quantidade><centavos>25000</centavos></item></compra>

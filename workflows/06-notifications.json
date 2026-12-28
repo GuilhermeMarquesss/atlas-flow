@@ -1,0 +1,147 @@
+{
+  "id": "atlasMailFlow006",
+  "name": "06 · Notificar pelo Mailpit",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Verificar a cada 10 segundos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 10
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ],
+      "id": "5daee740-f563-4844-9937-000000000060"
+    },
+    {
+      "name": "Reservar notificações",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM take_mail($1::text)",
+        "options": {
+          "queryReplacement": "={{ [String($execution.id)] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        280,
+        0
+      ],
+      "id": "5daee740-f563-4844-9937-000000000061"
+    },
+    {
+      "name": "Enviar mensagem",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "compras@atlas.test",
+        "toEmail": "={{ $json.kind === 'PENDING_APPROVAL' ? 'aprovadores@atlas.test' : 'solicitantes@atlas.test' }}",
+        "subject": "=Atlas | {{ ({PENDING_APPROVAL:'Revisão solicitada',REJECTED:'Compra rejeitada',EXPIRED:'Prazo expirado',COMPLETED:'Pedido concluído'})[$json.kind] }} | {{ $json.ref }}",
+        "emailFormat": "text",
+        "text": "=Solicitação {{ $json.ref }}\nVersão {{ $json.revision }}\nFornecedor {{ $json.supplier }} · Departamento {{ $json.department }}\nTotal em centavos BRL {{ $json.total_cents }}\n{{ $json.kind === 'PENDING_APPROVAL' ? 'Prazo UTC ' + $json.deadline + '. Confira o estado atual antes de decidir. Use POST /approvals/' + $json.ref + ' com sua credencial individual e a versão informada.' : 'Consulte o histórico da solicitação no Atlas Flow.' }}\nEvento {{ $json.event_id }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "atlasMailAuth006",
+          "name": "Atlas Mailpit"
+        }
+      },
+      "position": [
+        560,
+        0
+      ],
+      "id": "5daee740-f563-4844-9937-000000000062"
+    },
+    {
+      "name": "Confirmar envio",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT confirm_mail($1::uuid,$2::text)",
+        "options": {
+          "queryReplacement": "={{ [$('Reservar notificações').item.json.event_id, String($execution.id)] }}",
+          "connectionTimeout": 5,
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        840,
+        0
+      ],
+      "id": "5daee740-f563-4844-9937-000000000063"
+    }
+  ],
+  "connections": {
+    "Verificar a cada 10 segundos": {
+      "main": [
+        [
+          {
+            "node": "Reservar notificações",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar notificações": {
+      "main": [
+        [
+          {
+            "node": "Enviar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Confirmar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 60,
+    "errorWorkflow": "atlasErrorFlow07"
+  }
+}

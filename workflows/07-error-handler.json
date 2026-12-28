@@ -1,0 +1,100 @@
+{
+  "id": "atlasErrorFlow07",
+  "name": "07 · Registrar falhas",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Falha",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000700"
+    },
+    {
+      "name": "Auditar falha",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO automation_errors(workflow,execution_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING workflow,execution_id",
+        "options": {
+          "queryReplacement": "={{ [$json.workflow.id, String($json.execution?.id ?? $execution.id)] }}",
+          "connectionTimeout": 5
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "atlasDbAccess002",
+          "name": "Atlas Compras"
+        }
+      },
+      "position": [
+        275,
+        0
+      ],
+      "id": "e3de5402-7cb6-4300-bc02-000000000701"
+    },
+    {
+      "name": "Alertar operação",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "compras@atlas.test",
+        "toEmail": "operacao@atlas.test",
+        "subject": "Atlas | Falha de automação",
+        "emailFormat": "text",
+        "text": "=Fluxo {{ $json.workflow }} · Execução {{ $json.execution_id }}. Verifique automation_errors e recovery_review.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "atlasMailAuth006",
+          "name": "Atlas Mailpit"
+        }
+      },
+      "position": [
+        550,
+        0
+      ],
+      "id": "dc342143-7f81-4f84-8325-000000000018"
+    }
+  ],
+  "connections": {
+    "Falha": {
+      "main": [
+        [
+          {
+            "node": "Auditar falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auditar falha": {
+      "main": [
+        [
+          {
+            "node": "Alertar operação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 60
+  }
+}
